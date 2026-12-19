@@ -1,0 +1,12 @@
+episode,reward,length,crashed
+0,-3.19,95,True
+1,-3.51,131,True
+2,-7.46,224,True
+3,-9.72,139,True
+4,-2.26,176,True
+5,-7.36,131,True
+6,-11.79,141,True
+7,4.92,170,True
+8,8.38,277,True
+9,-9.61,131,True
+average,-4.16,161.5,
