@@ -2,3 +2,6 @@ gymnasium
 numpy
 matplotlib
 pygame
+torch
+streamlit
+pandas
