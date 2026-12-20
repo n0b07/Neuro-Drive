@@ -1,0 +1,4 @@
+policy,episodes,completion_rate,collisions,average_progress,average_reward
+random,20,0.0,20,0.029,-3.32
+hill_climb,20,1.0,0,1.0,574.67
+policy.pt,20,1.0,0,1.0,574.66
