@@ -11,15 +11,36 @@ from track import HALF_WIDTH, Track
 WIDTH, HEIGHT = 1000, 800
 MARGIN = 80             # pixels of grass around the track, leaves room for the text
 FPS = 60
-CAR_LENGTH, CAR_WIDTH = 4.0, 2.0
+CAR_WIDTH = 2.0         # metres, used to decide when the car is off the road
+DRAWN_LENGTH = 6.5      # metres, drawn bigger than the real 4 m so it is easy to see
 STEERING_RATE = 3.0     # how fast a held key turns the wheel, per second
 
 GRASS = (86, 160, 100)
 ROAD = (70, 70, 75)
 LINE = (190, 190, 190)
-CAR = (230, 70, 60)
+CAR = (225, 60, 50)
+STRIPE = (245, 245, 245)
+GLASS = (35, 45, 60)
+TYRE = (20, 20, 20)
+LAMP = (255, 240, 170)
 RAY = (255, 210, 60)
 TEXT = (255, 255, 255)
+
+
+def make_car_image():
+    """Draw the car from above, pointing right. It is drawn large and shrunk later."""
+    image = pygame.Surface((260, 130), pygame.SRCALPHA)  # transparent background
+    for x in (40, 180):
+        for y in (4, 106):
+            pygame.draw.rect(image, TYRE, (x, y, 46, 20), border_radius=6)
+    pygame.draw.rect(image, CAR, (8, 14, 244, 102), border_radius=34)
+    pygame.draw.rect(image, STRIPE, (10, 55, 240, 20))
+    pygame.draw.rect(image, GLASS, (62, 26, 110, 78), border_radius=20)  # windows
+    pygame.draw.rect(image, CAR, (84, 34, 56, 62), border_radius=10)     # roof
+    pygame.draw.rect(image, STRIPE, (84, 55, 56, 20))
+    for y in (26, 88):
+        pygame.draw.rect(image, LAMP, (234, y, 14, 16), border_radius=5)
+    return image
 
 
 class Game:
@@ -28,6 +49,7 @@ class Game:
         self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
         pygame.display.set_caption("NeuroDrive: driving simulation")
         self.font = pygame.font.SysFont("consolas", 18)
+        self.car_image = make_car_image()
         self.rng = np.random.default_rng()  # for sensor noise
         self.fog = False
         self.noise = False
@@ -110,12 +132,10 @@ class Game:
             pygame.draw.circle(self.screen, RAY, end, 3)
 
     def draw_car(self):
-        forward = np.array([math.cos(self.car.heading), math.sin(self.car.heading)])
-        side = np.array([-forward[1], forward[0]])
-        centre = np.array([self.car.x, self.car.y])
-        corners = [centre + a * CAR_LENGTH / 2 * forward + b * CAR_WIDTH / 2 * side
-                   for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
-        pygame.draw.polygon(self.screen, CAR, [self.to_screen(*c) for c in corners])
+        size = DRAWN_LENGTH * self.scale / self.car_image.get_width()
+        image = pygame.transform.rotozoom(self.car_image, math.degrees(self.car.heading), size)
+        centre = self.to_screen(self.car.x, self.car.y)
+        self.screen.blit(image, image.get_rect(center=centre))
 
     def draw_text(self):
         lines = [
