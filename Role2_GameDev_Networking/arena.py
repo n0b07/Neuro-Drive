@@ -6,7 +6,7 @@ from ursina import BoxCollider, Entity
 
 from props import ASPHALT, CONCRETE, LINE, PASTELS, RED, YELLOW, Props
 from roads import Road
-from shapes import ShapeBuilder, glow, rgb, sun_shader
+from shapes import ShapeBuilder, glow, rgb, show, water
 
 ARENA = 200             # metres from the middle to the edge of the map
 TILE = 8                # size of one square of ground
@@ -41,7 +41,7 @@ class Arena(Props, Entity):
     def __init__(self):
         super().__init__()
         self.shapes = ShapeBuilder(tile=100)
-        self.rng = random.Random(4)
+        self.rng = random.Random(5)
         self.obstacles = Entity()       # parent of every collision box
         self.buildings = Entity(parent=self.obstacles)      # the ones big enough to block the camera
         self.map_shapes = []            # (corners, colour), drawn on the minimap
@@ -78,7 +78,7 @@ class Arena(Props, Entity):
         self.add_trees()
 
         for mesh in self.shapes.build():
-            Entity(parent=self, model=mesh, shader=sun_shader)
+            show(Entity(parent=self), mesh)
 
     # Helpers
 
@@ -163,7 +163,7 @@ class Arena(Props, Entity):
                 self.shapes.floor(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE, 0, paint)
 
         # Sea, sand and a line of foam, in slices that follow the shore.
-        sea, sand, grass = rgb(44, 116, 150), rgb(236, 208, 160), rgb(104, 136, 74)
+        sea, sand, grass = water(30, 104, 140), rgb(236, 208, 160), rgb(104, 136, 74)
         for z in range(-ARENA, ARENA, 5):
             (a, road_a), (b, road_b) = [(self.shore(k), self.road_x(k)) for k in (z, z + 5)]
             for left_a, right_a, left_b, right_b, height, paint in (
@@ -180,10 +180,6 @@ class Arena(Props, Entity):
                                       (ARENA, -168, 600, ARENA, grass)):
             self.shapes.floor(x1, z1, x2, z2, -0.1, paint)
         self.map_shapes.append(([(142, -ARENA), (ARENA, -ARENA), (ARENA, -168), (142, -168)], sea))
-        for _ in range(500):                # small waves
-            z = self.rng.uniform(-ARENA, ARENA)
-            x = self.shore(z) - self.rng.uniform(6, 150)
-            self.shapes.floor(x, z, x + 0.35, z + self.rng.uniform(2, 6), -0.08, rgb(120, 176, 192))
 
     def strip(self, road, i, left, right, height, paint):
         """One piece of road surface, from offset left to offset right of the centre line."""
