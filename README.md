@@ -65,6 +65,7 @@ python replay.py
 |---|---|
 | Common Task | Hill climbing finishes the lap from 10 out of 10 starts not used in training. The random agent finishes 0 out of 10 |
 | Role 2 | Average round-trip time of 0.5 ms and 1.3 ms for two players on one laptop, at 56 to 61 frames per second |
+| Role 3 | All 200 seeds tested gave a usable road. In a separate test, a simple driver using only the 9 rays finished 60 out of 60 tracks, also with noise or fog |
 | Role 4 | The PyTorch policy, loaded from disk, finishes 20 out of 20 laps. The dashboard itself uses dummy data, as the task asks |
 
 Role 4 uses the environment and the trained driver from `CommonTask`, so keep both folders. The other folders work on their own.
