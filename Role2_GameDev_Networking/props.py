@@ -1,7 +1,7 @@
 import math
 
 from car import PAINTS, build_parked_car
-from shapes import glow, rgb
+from shapes import glass, glow, rgb, water
 
 ASPHALT = rgb(62, 62, 70)
 LINE = rgb(236, 232, 222)
@@ -11,7 +11,7 @@ CONCRETE = rgb(176, 170, 164)
 DARK = rgb(45, 46, 54)
 WOOD = rgb(150, 104, 62)
 TRUNK = rgb(120, 86, 58)
-WINDOW = rgb(92, 122, 158)
+WINDOW = glass(92, 122, 158)
 LIT_WINDOW = glow(255, 206, 130)
 GREENS = [rgb(66, 128, 58), rgb(82, 146, 64), rgb(54, 112, 60), rgb(104, 152, 66)]
 NEON = [glow(255, 60, 150), glow(60, 230, 235), glow(255, 150, 50), glow(170, 90, 255)]
@@ -98,7 +98,7 @@ class Props:
         self.place(spot[0], spot[2], turn)
         self.solid(8, 0.5, 4, rgb(70, 190, 225))
         self.shapes.box((0, 0.1, 0), (9, 0.2, 5), CONCRETE)
-        self.shapes.box((0, 0.15, 0), (8, 0.2, 4), glow(70, 200, 230))
+        self.shapes.box((0, 0.15, 0), (8, 0.2, 4), water(70, 200, 230))
 
     def add_house(self, x, z, turn, paint):
         self.place(x, z, turn)
