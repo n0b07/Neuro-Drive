@@ -9,7 +9,10 @@ from ursina import (
 
 from arena import ARENA, Arena
 from car import Car, paint_for
+from effects import Effects
+from glow import add_glow
 from network import PORT, NetworkClient
+from shapes import plain
 
 ACCELERATION = 14.0             # m/s^2 at full throttle
 DRAG = 0.42                     # speed lost per second, as a fraction of the speed
@@ -32,12 +35,12 @@ class Minimap(Entity):
         for corners, paint in arena.map_shapes:
             first = len(vertices)
             vertices += [(x / (2 * ARENA), z / (2 * ARENA), 0) for x, z in corners]
-            colors += [paint] * 4
+            colors += [plain(paint)] * 4
             triangles += [first, first + 1, first + 2, first, first + 2, first + 3]
         Entity(parent=self, z=-0.05, model=Mesh(vertices=vertices, triangles=triangles, colors=colors))
 
     def add_marker(self, marker_color):
-        return Entity(parent=self, model=Circle(3), color=marker_color, scale=(0.045, 0.065))
+        return Entity(parent=self, model=Circle(3), color=plain(marker_color), scale=(0.045, 0.065))
 
     def place(self, marker, entity):
         marker.position = (entity.x / (2 * ARENA), entity.z / (2 * ARENA), -0.1)
@@ -79,6 +82,7 @@ class Game(Entity):
         super().__init__()
         self.network = network
         self.arena = arena
+        self.effects = Effects()
         self.others = {}            # player id -> OtherPlayer
         self.player_id = 1
         self.next_send = 0.0
@@ -126,9 +130,12 @@ class Game(Entity):
         if self.health > 0:
             self.seconds += time.dt
             self.drive(dt)
+            braking = self.speed > 6 and max(held_keys["s"], held_keys["down arrow"]) > 0
+            self.effects.tyres(self.car, self.speed, braking)
         self.exchange_messages()
         for other in self.others.values():
             other.update()
+            self.effects.tyres(other.car, other.state["speed"])
         self.move_camera(min(1, 6 * time.dt))
         self.draw_hud()
 
@@ -157,6 +164,9 @@ class Game(Entity):
             self.car.rotation_y = old_heading
             self.push = Vec3(0, 0, 0)
             impact = abs(self.speed)
+            if impact > 2:
+                nose = self.car.forward * (2.1 if self.speed > 0 else -2.1)
+                self.effects.sparks(self.car.position + nose + Vec3(0, 0.6, 0), impact)
             self.speed *= -0.4
             self.take_damage(impact)
         elif self.arena.in_water(self.car.x, self.car.z):
@@ -177,6 +187,7 @@ class Game(Entity):
         # How fast the two cars were closing in on each other.
         impact = max(0, (their_speed - self.car.forward * self.speed).dot(away))
         self.push = away * (3 + 0.6 * impact)
+        self.effects.sparks((self.car.position + other.car.position) / 2 + Vec3(0, 0.6, 0), impact)
         self.speed *= 0.5
         self.next_ram = RAM_PAUSE
         self.take_damage(impact)
@@ -195,18 +206,18 @@ class Game(Entity):
             if message["type"] == "welcome":
                 self.player_id = player_id
                 self.car.set_paint(player_id)
-                self.marker.color = paint_for(player_id)
+                self.marker.color = plain(paint_for(player_id))
                 self.restart()
             elif message["type"] == "state":
                 if player_id not in self.others:
                     self.others[player_id] = OtherPlayer(player_id, message, self.minimap)
                 self.others[player_id].state = message
             elif message["type"] == "left" and player_id in self.others:
-                self.others.pop(player_id).remove()
+                self.remove_player(player_id)
 
         if self.network.status == "offline":
-            while self.others:
-                self.others.popitem()[1].remove()
+            for player_id in list(self.others):
+                self.remove_player(player_id)
 
         self.next_send -= time.dt
         if self.next_send <= 0:
@@ -215,6 +226,11 @@ class Game(Entity):
                 "type": "state", "x": round(self.car.x, 3), "z": round(self.car.z, 3),
                 "heading": round(self.car.rotation_y, 2), "speed": round(self.speed, 2),
             })
+
+    def remove_player(self, player_id):
+        other = self.others.pop(player_id)
+        self.effects.forget(other.car)
+        other.remove()
 
     def move_camera(self, part):
         """Chase camera: glide to a point behind and above the car, looking just ahead of it."""
@@ -262,10 +278,7 @@ def main():
     camera.clip_plane_far = 1200
     Sky(texture="sky_sunset")
 
-    arena = Arena()     # built before connecting, so the first pings are not held up by it
-    network = NetworkClient(args.host, args.port)
-    atexit.register(print_rtt_report, network)
-    Game(network, arena)
+    arena = Arena()
 
     # One low sun with shadows that cover the whole arena.
     sun = DirectionalLight(shadow_map_resolution=(4096, 4096))
@@ -274,6 +287,12 @@ def main():
     lens.set_film_offset((0, 0))
     lens.set_film_size(580, 580)
     lens.set_near_far(-450, 450)
+    add_glow(app.win, app.cam)
+    app.step()          # draw once before connecting: the slow first frame would hold up the first pings
+
+    network = NetworkClient(args.host, args.port)
+    atexit.register(print_rtt_report, network)
+    Game(network, arena)
     app.run()
 
 
