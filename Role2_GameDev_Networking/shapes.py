@@ -1,5 +1,6 @@
 import math
 
+from panda3d.core import TransparencyAttrib
 from ursina import Mesh, Shader, color
 
 
@@ -107,17 +108,44 @@ class ShapeBuilder:
         return meshes if self.tile else meshes[0]
 
 
+# The alpha of a colour is not used for transparency here. It tells the shader the material:
+# 0 glowing, 0.25 car paint, 0.5 glass, 0.75 water, 1 plain.
 def rgb(r, g, b):
     return color.rgb32(r, g, b)
 
 
 def glow(r, g, b):
-    """A colour that ignores light and shadow, for lamps and neon. The shader looks for alpha 0."""
-    return color.rgba32(r, g, b, 0)
+    """Ignores light and shadow, for lamps and neon."""
+    return color.rgba(r / 255, g / 255, b / 255, 0)
 
 
-# Runs on the graphics card. Brightness = sky light + sunlight, where surfaces facing
-# the sun get more and surfaces in shadow get none. Far away things fade into haze.
+def shiny(r, g, b):
+    return color.rgba(r / 255, g / 255, b / 255, 0.25)
+
+
+def glass(r, g, b):
+    return color.rgba(r / 255, g / 255, b / 255, 0.5)
+
+
+def water(r, g, b):
+    return color.rgba(r / 255, g / 255, b / 255, 0.75)
+
+
+def plain(paint):
+    """The same colour without a material, for the minimap."""
+    return color.rgba(paint[0], paint[1], paint[2], 1)
+
+
+def show(entity, mesh):
+    """Put a mesh from ShapeBuilder on an entity."""
+    entity.model = mesh
+    entity.shader = sun_shader
+    entity.model.setTransparency(TransparencyAttrib.M_none)     # our alpha means material, not see-through
+
+
+# Runs on the graphics card for every pixel. Brightness = sky light + sunlight, where
+# surfaces facing the sun get more and surfaces in shadow get none. Shiny materials also
+# mirror the sky, more so when seen at a flat angle. Far away things fade into haze.
 sun_shader = Shader(language=Shader.GLSL, name="sun_shader", vertex="""#version 150
 uniform struct {
     vec4 position;
@@ -126,20 +154,20 @@ uniform struct {
 } p3d_LightSource[1];
 uniform mat4 p3d_ModelViewProjectionMatrix;
 uniform mat4 p3d_ModelViewMatrix;
-uniform mat3 p3d_NormalMatrix;
+uniform mat4 p3d_ModelMatrix;
 in vec4 vertex;
 in vec3 normal;
 in vec4 p3d_Color;
 out vec4 paint;
 out vec3 facing;
-out vec3 view_position;
+out vec3 world;
 out vec4 shadow_position;
 
 void main() {
     gl_Position = p3d_ModelViewProjectionMatrix * vertex;
-    view_position = vec3(p3d_ModelViewMatrix * vertex);
-    facing = normalize(p3d_NormalMatrix * normal);
-    shadow_position = p3d_LightSource[0].shadowViewMatrix * vec4(view_position, 1);
+    world = vec3(p3d_ModelMatrix * vertex);
+    facing = mat3(p3d_ModelMatrix) * normal;
+    shadow_position = p3d_LightSource[0].shadowViewMatrix * (p3d_ModelViewMatrix * vertex);
     paint = p3d_Color;
 }
 """, fragment="""#version 150
@@ -148,15 +176,63 @@ uniform struct {
     sampler2DShadow shadowMap;
     mat4 shadowViewMatrix;
 } p3d_LightSource[1];
+uniform mat4 p3d_ViewMatrixInverse;
+uniform float osg_FrameTime;
 in vec4 paint;
 in vec3 facing;
-in vec3 view_position;
+in vec3 world;
 in vec4 shadow_position;
 out vec4 result;
 
+// Smooth random blotches: random values at whole numbers, blended in between.
+float random(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float blotches(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(random(i), random(i + vec2(1, 0)), f.x),
+               mix(random(i + vec2(0, 1)), random(i + vec2(1, 1)), f.x), f.y);
+}
+
+// What a mirror pointing this way would show.
+vec3 sky(vec3 direction) {
+    float up = direction.y;
+    vec3 above = mix(vec3(1.0, 0.70, 0.45), vec3(0.34, 0.42, 0.55), smoothstep(0.0, 0.6, up));
+    return mix(vec3(0.24, 0.21, 0.24), above, smoothstep(-0.08, 0.04, up));
+}
+
 void main() {
-    vec3 to_sun = normalize(p3d_LightSource[0].position.xyz - view_position * p3d_LightSource[0].position.w);
-    float sun = max(dot(normalize(facing), to_sun), 0.0);
+    vec3 camera = vec3(p3d_ViewMatrixInverse * vec4(0, 0, 0, 1));
+    vec3 to_sun = normalize(mat3(p3d_ViewMatrixInverse) * p3d_LightSource[0].position.xyz);
+    vec3 looking = normalize(world - camera);
+    float away = distance(world, camera);
+    vec3 n = normalize(facing);
+    vec3 base = paint.rgb;
+
+    bool glowing = paint.a < 0.1;
+    bool car_paint = !glowing && paint.a < 0.4;
+    bool is_glass = paint.a > 0.4 && paint.a < 0.6;
+    bool is_water = paint.a > 0.6 && paint.a < 0.9;
+
+    if (is_water) {
+        // Moving waves: several ripples in different directions tilt the surface.
+        float t = osg_FrameTime;
+        vec2 tilt = vec2(0);
+        tilt += vec2(0.8, 0.6) * cos(dot(world.xz, vec2(0.8, 0.6)) * 0.55 + t * 1.1);
+        tilt += vec2(-0.5, 0.86) * cos(dot(world.xz, vec2(-0.5, 0.86)) * 0.9 + t * 1.5);
+        tilt += vec2(0.96, -0.28) * cos(dot(world.xz, vec2(0.96, -0.28)) * 1.7 + t * 2.1);
+        tilt += 2.4 * vec2(blotches(world.xz * 1.3 + t * 0.7) - 0.5, blotches(world.zx * 1.3 - t * 0.6) - 0.5);
+        n = normalize(vec3(tilt.x, 14.0 + away * 0.6, tilt.y));      // calmer far away, or it flickers
+    } else if (paint.a > 0.9 && n.y > 0.9 && world.y < 0.3) {
+        // Ground: fine grain up close, and large worn patches.
+        float near = 1.0 - smoothstep(15.0, 70.0, away);
+        float grain = blotches(world.xz * 14.0) + blotches(world.xz * 5.0) - 1.0;
+        float patches = blotches(world.xz * 0.22) + blotches(world.xz * 0.7) - 1.0;
+        base *= 1.0 + 0.16 * near * grain + 0.13 * patches;
+    }
 
     // Average 9 nearby shadow checks for a soft edge.
     float lit = 0.0;
@@ -166,9 +242,19 @@ void main() {
                                shadow_position + vec4(x * 0.0003, y * 0.0003, -0.0008, 0) * shadow_position.w);
     lit /= 9.0;
 
-    vec3 light = vec3(0.56, 0.52, 0.64) + vec3(0.86, 0.66, 0.44) * sun * lit;     // low evening sun
-    vec3 shade = mix(paint.rgb, paint.rgb * light, paint.a);                      // glowing paint stays bright
-    float haze = clamp((length(view_position) - 80.0) / 520.0, 0.0, 0.7);
-    result = vec4(mix(shade, vec3(0.93, 0.70, 0.62), haze), 1.0);
+    vec3 light = vec3(0.56, 0.52, 0.64) + vec3(0.86, 0.66, 0.44) * max(dot(n, to_sun), 0.0) * lit;    // low evening sun
+    vec3 shade = glowing ? base : base * light;
+
+    if (car_paint || is_glass || is_water) {
+        vec3 mirrored = reflect(looking, n);
+        float flat_angle = pow(1.0 - max(dot(-looking, n), 0.0), 5.0);
+        float mirror = car_paint ? 0.10 + 0.55 * flat_angle : is_glass ? 0.28 + 0.60 * flat_angle : 0.06 + 0.70 * flat_angle;
+        shade = mix(shade, sky(mirrored), mirror);
+        float glint = pow(max(dot(mirrored, to_sun), 0.0), is_water ? 220.0 : 70.0);
+        shade += vec3(1.0, 0.82, 0.58) * glint * lit * (is_water ? 1.2 : 0.7);
+    }
+
+    float haze = clamp((away - 80.0) / 520.0, 0.0, 0.7);
+    result = vec4(mix(shade, vec3(0.93, 0.70, 0.62), haze), glowing ? 0.0 : 1.0);     // alpha 0 tells glow.py what glows
 }
 """)
