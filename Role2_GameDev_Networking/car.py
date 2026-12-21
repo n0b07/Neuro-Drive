@@ -2,16 +2,16 @@ import math
 
 from ursina import Entity
 
-from shapes import ShapeBuilder, glow, rgb, sun_shader
+from shapes import ShapeBuilder, glass, glow, rgb, shiny, show
 
 WHEEL_RADIUS = 0.36
 WHEELS = [(-0.86, 1.36), (0.86, 1.36), (-0.86, -1.32), (0.86, -1.32)]      # (x, z), front two first
-PAINTS = [rgb(205, 28, 32), rgb(28, 98, 215), rgb(245, 150, 20), rgb(120, 60, 190)]
+PAINTS = [shiny(205, 28, 32), shiny(28, 98, 215), shiny(245, 150, 20), shiny(120, 60, 190)]
 
 BLACK = rgb(22, 22, 25)
-GLASS = rgb(38, 50, 62)
-CHROME = rgb(185, 190, 198)
-WHITE = rgb(238, 238, 232)
+GLASS = glass(38, 50, 62)
+CHROME = shiny(185, 190, 198)
+WHITE = shiny(238, 238, 232)
 
 # The body from tail to nose: position, half width, bottom, side edge height, top height.
 BODY = [
@@ -106,7 +106,7 @@ class Car(Entity):
 
     def __init__(self, player_id):
         super().__init__()
-        self.body = Entity(parent=self, shader=sun_shader)
+        self.body = Entity(parent=self)
         self.set_paint(player_id)
 
         self.hubs, self.wheels = [], []     # a hub steers, the wheel inside it spins
@@ -115,12 +115,14 @@ class Car(Entity):
             build_wheel(shapes, 0, 0, 0)
             hub = Entity(parent=self, position=(x, WHEEL_RADIUS, z))
             self.hubs.append(hub)
-            self.wheels.append(Entity(parent=hub, model=shapes.build(), shader=sun_shader))
+            wheel = Entity(parent=hub)
+            show(wheel, shapes.build())
+            self.wheels.append(wheel)
 
     def set_paint(self, player_id):
         shapes = ShapeBuilder()
         build_body(shapes, paint_for(player_id))
-        self.body.model = shapes.build()
+        show(self.body, shapes.build())
 
     def turn_wheels(self, distance, steer_degrees=0):
         for wheel in self.wheels:
